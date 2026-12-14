@@ -80,12 +80,19 @@
             <div class="flex-grow min-w-0 w-full bg-gray-800 shadow-2xl rounded-xl p-6 sm:p-10 border border-gray-700 mb-8 lg:mb-0">
                 <div class="space-y-6">
                     <div class="border-b border-gray-700 pb-4">
-                        <label for="videoFileInput" class="block text-xl font-bold text-gray-100 mb-2">1. Upload Video (MP4, MOV, etc.)</label>
-                        <input type="file" id="videoFileInput" accept="video/*" class="block w-full text-sm text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-indigo-700/30 file:text-indigo-300 hover:file:bg-indigo-700/50 cursor-pointer rounded-xl border border-gray-600 p-2">
+                        <label for="videoFileInput" class="block text-xl font-bold text-gray-100 mb-2">1. Add Videos (MP4, MOV, etc.)</label>
+                        <input type="file" id="videoFileInput" accept="video/*" multiple class="block w-full text-sm text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-indigo-700/30 file:text-indigo-300 hover:file:bg-indigo-700/50 cursor-pointer rounded-xl border border-gray-600 p-2">
                         <p id="video-upload-error" class="text-red-500 text-sm mt-2 hidden"></p>
                     </div>
 
-                    <div id="video-preview-area" class="space-y-4">
+                    <div class="bg-gray-700 rounded-lg p-3 space-y-3">
+<div class="flex flex-wrap items-center gap-2">
+<button id="prev-video" class="px-3 py-2 bg-indigo-600 rounded disabled:opacity-50">⏮ Previous Video</button>
+<button id="next-video" class="px-3 py-2 bg-indigo-600 rounded disabled:opacity-50">Next Video ⏭</button>
+<label>Playback <select id="loop-mode" class="bg-gray-800 rounded p-2"><option value="all">Loop All</option><option value="one">Loop Current</option><option value="off">Loop Off</option></select></label>
+<button id="clear-playlist" class="px-3 py-2 bg-red-800 rounded disabled:opacity-50">Clear Playlist</button>
+</div><p id="playlist-status" class="text-sm text-gray-300">No videos added</p><div id="playlist" class="space-y-1 max-h-48 overflow-y-auto"></div></div>
+<div id="video-preview-area" class="space-y-4">
                         <div id="player-shell" class="relative rounded-lg overflow-hidden shadow-2xl">
                             <div id="float-bar"><span>⠿ Drag video</span><div style="display:flex;gap:4px"><button id="float-copy" title="Copy current frame">Copy</button><button id="float-min" title="Minimize / expand">−</button><button id="float-close" title="Restore inline player">↗</button><button id="float-remove" title="Remove video">✕</button></div></div>
                             <video id="video-preview" controls playsinline preload="auto" class="w-full h-auto"></video>
@@ -221,6 +228,12 @@
                     document.getElementById('step-time').textContent = this.video.currentTime.toFixed(3) + ' s';
                 };
                 ['loadeddata','emptied','error','timeupdate','seeked'].forEach(event => this.video.addEventListener(event, syncStep));
+                document.getElementById('loop-mode').addEventListener('change',()=>this.renderPlaylist());
+                document.getElementById('prev-video').onclick=()=>this.selectVideo((this.activeIndex-1+this.playlist.length)%this.playlist.length,true);
+                document.getElementById('next-video').onclick=()=>this.selectVideo((this.activeIndex+1)%this.playlist.length,true);
+                document.getElementById('clear-playlist').onclick=()=>this.clearPlaylist();
+                this.video.addEventListener('ended',()=>{if(this.activeIndex+1<this.playlist.length) this.selectVideo(this.activeIndex+1,true); else if(document.getElementById('loop-mode').value==='all') this.selectVideo(0,true);});
+                this.renderPlaylist();
                 this.updateUI();
             },
 
@@ -259,31 +272,62 @@
                 this.frameCountDisplay.textContent = count;
             },
 
-            handleVideoUpload: function(files) {
-                this.errorDisplay.classList.add('hidden');
-                if (!files.length || !(files[0].type.startsWith('video/') || /\.(mp4|mov|webm|m4v|ogg|avi|mkv)$/i.test(files[0].name))) {
-                    this.errorDisplay.textContent = 'Please select a valid video file.';
-                    this.errorDisplay.classList.remove('hidden');
-                    return;
-                }
-                if (this.objectUrl) URL.revokeObjectURL(this.objectUrl);
-                const url = this.objectUrl = URL.createObjectURL(files[0]);
-                this.captureBtn.disabled = this.captureMultiBtn.disabled = true;
-                this.video.src = url;
-                this.videoPreviewArea.classList.remove('hidden');
-                this.video.load();
-                this.controlsArea.classList.add('hidden');
-                showMessage(`Video loaded. Waiting for metadata...`);
+            playlist: [], activeIndex: -1, autoplayPending: false,
+            renderPlaylist: function() {
+                const list = document.getElementById('playlist'); list.replaceChildren();
+                this.playlist.forEach((item,i)=>{
+                    const row=document.createElement('div'); row.className='flex gap-2 items-center';
+                    const play=document.createElement('button'); play.className='flex-1 min-w-0 truncate text-left p-2 rounded '+(i===this.activeIndex?'bg-indigo-600':'bg-gray-800 hover:bg-gray-600');
+                    play.textContent=(i===this.activeIndex?'▶ ':'')+(i+1)+'. '+item.name; play.title=item.name; play.onclick=()=>this.selectVideo(i,true);
+                    const remove=document.createElement('button'); remove.className='px-3 py-2 bg-red-800 rounded'; remove.textContent='✕'; remove.title='Remove '+item.name; remove.onclick=()=>this.removeItem(i);
+                    row.append(play,remove); list.append(row);
+                });
+                document.getElementById('playlist-status').textContent=this.playlist.length ? `${this.activeIndex+1} / ${this.playlist.length} — ${this.playlist[this.activeIndex]?.name || ''}` : 'No videos added';
+                for(const id of ['prev-video','next-video','clear-playlist']) document.getElementById(id).disabled=!this.playlist.length;
+                this.video.loop=document.getElementById('loop-mode').value==='one' || (document.getElementById('loop-mode').value==='all' && this.playlist.length===1);
             },
+            handleVideoUpload: function(files) {
+                const valid=Array.from(files).filter(f=>f.type.startsWith('video/') || /\.(mp4|mov|webm|m4v|ogg|avi|mkv)$/i.test(f.name));
+                this.fileInput.value='';
+                if(!valid.length){showMessage('Please select valid video files.',true);return;}
+                for(const f of valid) this.playlist.push({name:f.name,url:URL.createObjectURL(f)});
+                if(this.activeIndex<0) this.selectVideo(0,true); else this.renderPlaylist();
+                if(valid.length<files.length) showMessage('Some files were skipped.',true);
+            },
+            selectVideo: function(i,autoplay=true) {
+                if(!this.playlist[i]) return;
+                this.activeIndex=i; this.autoplayPending=autoplay;
+                this.errorDisplay.classList.add('hidden');
+                this.captureBtn.disabled=this.captureMultiBtn.disabled=true;
+                this.controlsArea.classList.add('hidden');
+                this.video.src=this.playlist[i].url; this.video.load();
+                document.getElementById('player-shell').classList.remove('hidden-player');
+                document.getElementById('hide-player').textContent='Hide Video';
+                this.renderPlaylist();
+            },
+            removeItem: function(i) {
+                if(!this.playlist[i]) return;
+                const active=i===this.activeIndex, item=this.playlist.splice(i,1)[0];
+                if(active){if(this.playlist.length) this.selectVideo(Math.min(i,this.playlist.length-1),true); else this.resetPlayer();}
+                else if(i<this.activeIndex) this.activeIndex--;
+                URL.revokeObjectURL(item.url); this.renderPlaylist();
+            },
+            resetPlayer: function(){
+                this.activeIndex=-1; this.autoplayPending=false; this.video.pause(); this.video.removeAttribute('src'); this.video.load();
+                this.controlsArea.classList.add('hidden'); this.captureBtn.disabled=this.captureMultiBtn.disabled=true;
+                this.durationDisplay.textContent=this.currentTimeDisplay.textContent='0.00'; this.errorDisplay.classList.add('hidden');
+            },
+            clearPlaylist: function(){this.resetPlayer(); for(const item of this.playlist) URL.revokeObjectURL(item.url); this.playlist=[]; this.renderPlaylist();},
 
             handleVideoLoad: function() {
                 this.durationDisplay.textContent = this.video.duration.toFixed(2);
-                this.video.currentTime = 0;
+                
                 this.videoPreviewArea.classList.remove('hidden');
                 this.controlsArea.classList.remove('hidden');
                 this.captureBtn.disabled = false;
                 this.captureMultiBtn.disabled = false;
                 showMessage('Video ready for frame capture.');
+                if(this.autoplayPending){this.autoplayPending=false; this.video.play().catch(()=>showMessage('Press Play to start playback.'));}
             },
 
             updateTimeDisplay: function() {
@@ -304,7 +348,7 @@
                             canvas.height = video.videoHeight;
                             if (!canvas.width || !canvas.height) throw new Error('Video not ready');
                             canvas.getContext('2d').drawImage(video, 0, 0);
-                            resolve({filename: `frame_${Math.round(target * 1000)}_index_${index}.png`, dataUrl: canvas.toDataURL('image/png')});
+                            resolve({filename: `${(this.playlist[this.activeIndex]?.name || "video").replace(/\.[^.]+$/, "").replace(/[^\p{L}\p{N}_-]/gu,"_")}_frame_${Math.round(target * 1000)}_index_${index}.png`, dataUrl: canvas.toDataURL('image/png')});
                         } catch (error) { reject(error); }
                     };
                     if (!video.seeking && video.readyState >= 2 && Math.abs(video.currentTime - target) < 0.001) { draw(); return; }
@@ -487,19 +531,13 @@
                 if(hidden && document.pictureInPictureElement!==v) v.pause();
             });
             async function removeVideo(){
-                if(document.pictureInPictureElement===v) {try{await document.exitPictureInPicture();}catch(e){}}
-                v.pause(); restore(); v.removeAttribute('src'); v.load();
-                if(videoTool.objectUrl) URL.revokeObjectURL(videoTool.objectUrl);
-                videoTool.objectUrl=null; videoTool.fileInput.value='';
-                videoTool.controlsArea.classList.add('hidden');
-                videoTool.captureBtn.disabled=videoTool.captureMultiBtn.disabled=true;
-                videoTool.durationDisplay.textContent=videoTool.currentTimeDisplay.textContent='0.00';
-                videoTool.errorDisplay.classList.add('hidden'); sync();
-                showMessage('Video removed. Captured frames retained.');
+                videoTool.removeItem(videoTool.activeIndex);
+                if(!videoTool.playlist.length) {if(document.pictureInPictureElement===v) {try{await document.exitPictureInPicture();}catch(e){}} restore();}
+                sync(); showMessage('Video removed. Captured frames retained.');
             }
             document.getElementById('remove-video').addEventListener('click',removeVideo);
             document.getElementById('float-remove').addEventListener('click',removeVideo);
-            videoTool.fileInput.addEventListener('change',()=>{restore();sync();});
+
             document.getElementById('float-close').addEventListener('click',restore);
             pip.addEventListener('click', async () => {
                 try {
