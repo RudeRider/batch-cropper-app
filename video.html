@@ -99,8 +99,8 @@
                             <div id="float-grip" title="Drag to resize">◢</div>
                         </div>
                         <div class="flex flex-wrap gap-2 justify-center">
-                            <button id="float-toggle" type="button" disabled class="px-4 py-2 bg-indigo-600 rounded-lg disabled:opacity-50">Floating Player</button>
-                            <button id="copy-current" type="button" disabled class="px-4 py-2 bg-green-700 rounded-lg disabled:opacity-50">Copy Frame</button><button id="hide-player" type="button" disabled class="px-4 py-2 bg-gray-600 rounded-lg disabled:opacity-50">Hide Video</button><button id="remove-video" type="button" disabled class="px-4 py-2 bg-red-800 rounded-lg disabled:opacity-50">Remove Video</button><button id="native-pip" type="button" disabled class="px-4 py-2 bg-gray-600 rounded-lg disabled:opacity-50">Picture-in-Picture</button>
+                            <button id="float-toggle" type="button" disabled class="px-4 py-2 bg-indigo-600 rounded-lg disabled:opacity-50">Floating Player (This Tab)</button>
+                            <button id="copy-current" type="button" disabled class="px-4 py-2 bg-green-700 rounded-lg disabled:opacity-50">Copy Frame</button><button id="hide-player" type="button" disabled class="px-4 py-2 bg-gray-600 rounded-lg disabled:opacity-50">Hide Video</button><button id="remove-video" type="button" disabled class="px-4 py-2 bg-red-800 rounded-lg disabled:opacity-50">Remove Video</button><button id="native-pip" type="button" disabled class="px-4 py-2 bg-gray-600 rounded-lg disabled:opacity-50">Picture-in-Picture (All Tabs)</button>
                         </div>
                         <div class="flex flex-wrap items-center justify-center gap-3 bg-gray-700 p-3 rounded-lg">
                             <button id="step-back" type="button" disabled class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg disabled:opacity-50" title="Previous frame">⏮ Previous Frame</button>
@@ -476,7 +476,7 @@
                 document.getElementById('hide-player').textContent='Hide Video';
                 ['left','top','width','height'].forEach(k => shell.style[k] = '');
                 document.getElementById('float-min').textContent = '−';
-                toggle.textContent = 'Floating Player'; sync();
+                toggle.textContent = 'Floating Player (This Tab)'; sync();
             }
             function fit() {
                 if (!shell.classList.contains('floating') || shell.classList.contains('minimized')) return;
@@ -518,7 +518,8 @@
                 e.preventDefault();
                 e.stopPropagation();
                 if(document.pictureInPictureElement===v) {
-                    try { await document.exitPictureInPicture(); } catch(err) { showMessage(err.message,true); return; }
+                    try { await document.exitPictureInPicture(); v.pause(); } catch(err) { showMessage(err.message,true); }
+                    return;
                 }
                 minimize();
             }, true);
@@ -542,11 +543,11 @@
             pip.addEventListener('click', async () => {
                 try {
                     if (document.pictureInPictureElement === v) await document.exitPictureInPicture();
-                    else { await v.requestPictureInPicture(); restore(); shell.classList.add('hidden-player'); document.getElementById('hide-player').textContent='Show Video'; }
+                    else { restore(); await v.requestPictureInPicture(); }
                 } catch(e) { showMessage('Picture-in-Picture: '+e.message,true); }
             });
             v.addEventListener('enterpictureinpicture',()=>{pip.textContent='Exit Picture-in-Picture';});
-            v.addEventListener('leavepictureinpicture',()=>{pip.textContent='Picture-in-Picture'; restore();});
+            v.addEventListener('leavepictureinpicture',()=>{pip.textContent='Picture-in-Picture (All Tabs)'; restore();});
             function gesture(handle, resize) {
                 handle.addEventListener('pointerdown', e => {
                     if (e.target.closest('button') || e.button !== 0) return;
