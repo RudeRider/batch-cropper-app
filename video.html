@@ -29,7 +29,25 @@
         }
     
         #player-shell.floating { position:fixed; z-index:40; margin:0; background:#111827; border:1px solid #64748b; border-radius:10px; box-shadow:0 12px 40px #0009; display:flex; flex-direction:column; max-width:none; }
-        #player-shell.floating #video-preview { flex:1; min-height:0; height:0; width:100%; max-height:none; border-radius:0; }
+        #video-viewport { position:relative; overflow:hidden; background:#1f2937; min-width:0; }
+        #player-shell.floating #video-viewport { flex:1; min-height:0; }
+        #player-shell.floating #video-preview { height:100%; width:100%; max-height:none; border-radius:0; }
+        #zoom-canvas { position:absolute; inset:0; width:100%; height:100%; display:none; cursor:grab; touch-action:none; }
+        #zoom-canvas.grabbing {cursor:grabbing}
+        #video-viewport.zoomed #zoom-canvas {display:block}
+        #zoom-toolbar, #zoom-playback {display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:5px; padding:6px; background:#374151; font-size:12px; flex-shrink:0; }
+        #zoom-toolbar button, #zoom-playback button {background:#1f2937; padding:4px 8px; border-radius:5px; cursor:pointer; white-space:nowrap}
+        #zoom-toolbar button:disabled, #zoom-playback button:disabled {opacity:.45; cursor:default}
+        #zoom-playback[hidden] {display:none}
+        #zoom-seek {flex:1; min-width:60px; max-width:480px; accent-color:#818cf8}
+        #zoom-volume {width:55px; accent-color:#818cf8}
+        #zoom-level {min-width:40px;text-align:center;font-variant-numeric:tabular-nums}
+        #zoom-speed {background:#1f2937;border-radius:4px;padding:3px}
+        #player-shell.minimized #video-viewport, #player-shell.minimized #zoom-toolbar, #player-shell.minimized #zoom-playback {display:none!important}
+        #player-shell:fullscreen {display:flex;flex-direction:column;background:#111827;width:100%;height:100%}
+        #player-shell:fullscreen #video-viewport {flex:1;min-height:0}
+        #player-shell:fullscreen #video-preview {height:100%;max-height:none}
+        
         #float-bar { display:none; }
         .floating #float-bar { display:flex; align-items:center; justify-content:space-between; padding:8px; cursor:move; touch-action:none; background:#374151; }
         #float-grip { display:none; }
@@ -95,7 +113,26 @@
 <div id="video-preview-area" class="space-y-4">
                         <div id="player-shell" class="relative rounded-lg overflow-hidden shadow-2xl">
                             <div id="float-bar"><span>⠿ Drag video</span><div style="display:flex;gap:4px"><button id="float-copy" title="Copy current frame">Copy</button><button id="float-min" title="Minimize / expand">−</button><button id="float-close" title="Restore inline player">↗</button><button id="float-remove" title="Remove video">✕</button></div></div>
-                            <video id="video-preview" controls playsinline preload="auto" class="w-full h-auto"></video>
+                            <div id="video-viewport">
+                                <video id="video-preview" controls playsinline preload="auto" class="w-full h-auto"></video>
+                                <canvas id="zoom-canvas" aria-label="Zoomed video. Drag to pan."></canvas>
+                            </div>
+                            <div id="zoom-playback" hidden>
+                                <button id="zoom-play" type="button" aria-label="Play / pause">▶</button>
+                                <input id="zoom-seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="Seek video">
+                                <span id="zoom-time">0:00 / 0:00</span>
+                                <button id="zoom-mute" type="button" aria-label="Mute / unmute">🔊</button>
+                                <input id="zoom-volume" type="range" min="0" max="1" step=".01" value="1" aria-label="Volume">
+                                <select id="zoom-speed" aria-label="Playback speed"><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select>
+                                <button id="zoom-fullscreen" type="button" title="Toggle fullscreen">⛶</button>
+                            </div>
+                            <div id="zoom-toolbar" aria-label="Video zoom controls">
+                                <button id="zoom-out" type="button" disabled title="Zoom out">−</button>
+                                <span id="zoom-level" aria-live="polite">1.0×</span>
+                                <button id="zoom-in" type="button" disabled title="Zoom in">+</button>
+                                <button id="zoom-reset" type="button" disabled>Reset Zoom</button>
+                                <button id="zoom-copy" type="button" disabled title="Copy the visible crop at source resolution">Copy Zoomed Frame</button>
+                            </div>
                             <div id="float-grip" title="Drag to resize">◢</div>
                         </div>
                         <div class="flex flex-wrap gap-2 justify-center">
@@ -237,7 +274,7 @@
                 this.updateUI();
             },
 
-            copyImage: async function(dataUrl) {
+            copyImage: async function(dataUrl, crop = null) {
                 try {
                     if (!navigator.clipboard?.write || !window.ClipboardItem) throw new Error('Image clipboard requires a supported browser and HTTPS or localhost.');
                     let blob;
@@ -248,8 +285,13 @@
                         if (this.video.readyState < 2 || this.video.seeking) throw new Error('Wait for the video frame to load.');
                         this.video.pause();
                         const c = document.createElement('canvas');
-                        c.width = this.video.videoWidth; c.height = this.video.videoHeight;
-                        c.getContext('2d').drawImage(this.video,0,0);
+                        if (crop) {
+                            c.width = Math.max(1, Math.round(crop.w)); c.height = Math.max(1, Math.round(crop.h));
+                            c.getContext('2d').drawImage(this.video,crop.x,crop.y,crop.w,crop.h,0,0,c.width,c.height);
+                        } else {
+                            c.width = this.video.videoWidth; c.height = this.video.videoHeight;
+                            c.getContext('2d').drawImage(this.video,0,0);
+                        }
                         blob = new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(new Error('PNG conversion failed')),'image/png'));
                     }
                     await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);
@@ -490,8 +532,8 @@
                 shell.classList.remove('hidden-player','minimized');
                 document.getElementById('hide-player').textContent='Hide Video';
                 const ratio = v.videoWidth / v.videoHeight || 16/9;
-                const w = Math.min(480, innerWidth-16, Math.max(180, (innerHeight-100)*ratio));
-                const h = Math.min(innerHeight-16, w/ratio+58);
+                const w = Math.min(480, innerWidth-16, Math.max(180, (innerHeight-160)*ratio));
+                const h = Math.min(innerHeight-16, w/ratio+130);
                 shell.classList.add('floating');
                 Object.assign(shell.style,{width:w+'px',height:h+'px',left:Math.max(0,innerWidth-w-20)+'px',top:Math.max(0,innerHeight-h-20)+'px'});
                 toggle.textContent = 'Restore Player';
@@ -543,7 +585,7 @@
             pip.addEventListener('click', async () => {
                 try {
                     if (document.pictureInPictureElement === v) await document.exitPictureInPicture();
-                    else { restore(); await v.requestPictureInPicture(); }
+                    else { restore(); videoTool.resetZoom?.(); await v.requestPictureInPicture(); }
                 } catch(e) { showMessage('Picture-in-Picture: '+e.message,true); }
             });
             v.addEventListener('enterpictureinpicture',()=>{pip.textContent='Exit Picture-in-Picture';});
@@ -571,6 +613,154 @@
             gesture(bar,false); gesture(grip,true);
             window.addEventListener('resize',fit);
             ['loadeddata','emptied','error'].forEach(e=>v.addEventListener(e,sync));
+            sync();
+        })();
+
+        // Independent visual zoom: source video and full-frame capture remain unchanged.
+        (() => {
+            const v = videoTool.video, byId = id => document.getElementById(id);
+            const viewport = byId('video-viewport'), shell = byId('player-shell');
+            const canvas = byId('zoom-canvas'), ctx = canvas.getContext('2d');
+            const playback = byId('zoom-playback'), seek = byId('zoom-seek');
+            let zoom = 1, cx = .5, cy = .5, raf = 0, drag = null;
+            const clamp = (n,a,b) => Math.max(a,Math.min(b,n));
+            const ready = () => v.readyState >= 2 && !v.error && v.videoWidth > 0 && v.videoHeight > 0;
+            function constrain() {
+                const half = .5 / zoom;
+                cx = clamp(cx,half,1-half);
+                cy = clamp(cy,half,1-half);
+            }
+            function crop() {
+                const w = v.videoWidth / zoom, h = v.videoHeight / zoom;
+                return {x:cx*v.videoWidth-w/2,y:cy*v.videoHeight-h/2,w,h};
+            }
+            function imageRect() {
+                const r = viewport.getBoundingClientRect();
+                const scale = Math.min(r.width/v.videoWidth,r.height/v.videoHeight);
+                const w = v.videoWidth*scale, h = v.videoHeight*scale;
+                return {x:(r.width-w)/2,y:(r.height-h)/2,w,h,left:r.left,top:r.top};
+            }
+            function redraw() {
+                if (zoom <= 1 || !ready() || !ctx) return;
+                const r = viewport.getBoundingClientRect();
+                if (!r.width || !r.height) return;
+                const dpr = Math.min(window.devicePixelRatio || 1,2);
+                const w = Math.max(1,Math.round(r.width*dpr)), h = Math.max(1,Math.round(r.height*dpr));
+                if (canvas.width !== w) canvas.width = w;
+                if (canvas.height !== h) canvas.height = h;
+                const d = imageRect(), c = crop();
+                ctx.setTransform(w/r.width,0,0,h/r.height,0,0);
+                ctx.fillStyle='#1f2937'; ctx.fillRect(0,0,r.width,r.height);
+                ctx.drawImage(v,c.x,c.y,c.w,c.h,d.x,d.y,d.w,d.h);
+            }
+            function animate() {
+                raf=0;
+                redraw();
+                if (zoom>1 && !v.paused && !v.ended && ready()) raf=requestAnimationFrame(animate);
+            }
+            function schedule() {
+                redraw();
+                if (!raf && zoom>1 && !v.paused && !v.ended && ready()) raf=requestAnimationFrame(animate);
+            }
+            function updatePlayback() {
+                const duration = Number.isFinite(v.duration) ? v.duration : 0;
+                const fmt = x => {const t=Math.max(0,Math.floor(x||0));return Math.floor(t/60)+':'+String(t%60).padStart(2,'0');};
+                seek.max=duration||1; seek.value=v.currentTime||0;
+                byId('zoom-time').textContent=fmt(v.currentTime)+' / '+fmt(duration);
+                byId('zoom-play').textContent=v.paused?'▶':'⏸';
+                byId('zoom-mute').textContent=v.muted||!v.volume?'🔇':'🔊';
+                byId('zoom-volume').value=v.volume;
+                byId('zoom-speed').value=String(v.playbackRate);
+                byId('zoom-speed').title='Playback speed: '+v.playbackRate+'×';
+            }
+            function sync() {
+                const active=zoom>1 && ready();
+                viewport.classList.toggle('zoomed',active);
+                playback.hidden=!active;
+                v.controls=!active;
+                byId('zoom-level').textContent=zoom.toFixed(1)+'×';
+                byId('zoom-in').disabled=!ready()||zoom>=8;
+                byId('zoom-out').disabled=!active;
+                byId('zoom-reset').disabled=!active;
+                byId('zoom-copy').disabled=!active;
+                if (!active && raf) {cancelAnimationFrame(raf);raf=0;}
+                updatePlayback(); schedule();
+            }
+            function reset() {zoom=1;cx=cy=.5;sync();}
+            videoTool.resetZoom=reset;
+            function changeZoom(next, u=.5, t=.5, pointer=null) {
+                if (!ready() || document.pictureInPictureElement===v) return;
+                next=clamp(next,1,8);
+                if (Math.abs(next-zoom)<1e-8) return;
+                const anchorX=cx+(u-.5)/zoom, anchorY=cy+(t-.5)/zoom;
+                cx=anchorX-(u-.5)/next;
+                cy=anchorY-(t-.5)/next;
+                zoom=next; constrain(); sync();
+                // The floating viewport may resize when the zoom playback bar appears.
+                if(pointer && zoom>1) {
+                    const r=imageRect();
+                    if(r.w>0 && r.h>0) {
+                        const nu=clamp((pointer.x-r.left-r.x)/r.w,0,1);
+                        const nt=clamp((pointer.y-r.top-r.y)/r.h,0,1);
+                        cx=anchorX-(nu-.5)/zoom;cy=anchorY-(nt-.5)/zoom;
+                        constrain();redraw();
+                    }
+                }
+            }
+            viewport.addEventListener('wheel', e=>{
+                if (!ready() || e.ctrlKey || e.metaKey || document.pictureInPictureElement===v) return;
+                const r=imageRect();
+                const u=(e.clientX-r.left-r.x)/r.w, t=(e.clientY-r.top-r.y)/r.h;
+                if(u<0||u>1||t<0||t>1||!e.deltaY) return;
+                // Retain scroll access at 1x when scrolling down, and on native controls.
+                if(zoom===1 && (e.deltaY>0 || e.clientY>=viewport.getBoundingClientRect().bottom-42)) return;
+                e.preventDefault();
+                changeZoom(Math.round(clamp(zoom*(e.deltaY<0?1.2:1/1.2),1,8)*10)/10,u,t,{x:e.clientX,y:e.clientY});
+            },{passive:false});
+            byId('zoom-in').onclick=()=>changeZoom(Math.min(8,Math.round((zoom+.5)*10)/10));
+            byId('zoom-out').onclick=()=>changeZoom(Math.max(1,Math.round((zoom-.5)*10)/10));
+            byId('zoom-reset').onclick=reset;
+            byId('zoom-copy').onclick=()=>{if(ready()&&zoom>1) videoTool.copyImage(null,crop());};
+            function togglePlay() {
+                if(v.paused||v.ended) v.play().catch(e=>showMessage(e.message,true));
+                else v.pause();
+            }
+            canvas.addEventListener('pointerdown',e=>{
+                if(e.button!==0 || zoom<=1) return;
+                const r=imageRect();
+                if(r.w<=0||r.h<=0)return;
+                e.preventDefault();canvas.setPointerCapture(e.pointerId);
+                drag={id:e.pointerId,x:e.clientX,y:e.clientY,cx,cy,w:r.w,h:r.h,moved:false};
+                canvas.classList.add('grabbing');
+            });
+            canvas.addEventListener('pointermove',e=>{
+                if(!drag||drag.id!==e.pointerId)return;
+                const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+                if(Math.hypot(dx,dy)>3)drag.moved=true;
+                if(!drag.moved)return;
+                cx=drag.cx-dx/(drag.w*zoom);cy=drag.cy-dy/(drag.h*zoom);constrain();redraw();
+            });
+            function endDrag(e) {
+                if(!drag||drag.id!==e.pointerId)return;
+                const click=e.type==='pointerup'&&!drag.moved;
+                drag=null;canvas.classList.remove('grabbing');
+                if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);
+                if(click)togglePlay();
+            }
+            ['pointerup','pointercancel','lostpointercapture'].forEach(e=>canvas.addEventListener(e,endDrag));
+            byId('zoom-play').onclick=togglePlay;
+            seek.addEventListener('input',()=>{if(ready()&&Number.isFinite(v.duration))v.currentTime=Number(seek.value);});
+            byId('zoom-mute').onclick=()=>{v.muted=!v.muted;};
+            byId('zoom-volume').oninput=e=>{v.volume=Number(e.target.value);if(v.volume>0)v.muted=false;};
+            byId('zoom-speed').onchange=e=>{v.playbackRate=Number(e.target.value);};
+            byId('zoom-fullscreen').onclick=async()=>{
+                try {if(document.fullscreenElement)await document.exitFullscreen();else await shell.requestFullscreen();}
+                catch(e){showMessage('Fullscreen: '+e.message,true);}
+            };
+            ['loadeddata','emptied','error','enterpictureinpicture'].forEach(e=>v.addEventListener(e,reset));
+            ['play','pause','ended','seeked','timeupdate','volumechange','ratechange','loadedmetadata'].forEach(e=>v.addEventListener(e,()=>{updatePlayback();schedule();}));
+            if(window.ResizeObserver)new ResizeObserver(redraw).observe(viewport);
+            window.addEventListener('resize',redraw);
             sync();
         })();
     </script>
