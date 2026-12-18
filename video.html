@@ -28,10 +28,7 @@
             display: none;
         }
     
-        #player-shell.floating { position:fixed; z-index:40; margin:0; background:#111827; border:1px solid #64748b; border-radius:10px; box-shadow:0 12px 40px #0009; display:flex; flex-direction:column; max-width:none; }
         #video-viewport { position:relative; overflow:hidden; background:#1f2937; min-width:0; }
-        #player-shell.floating #video-viewport { flex:1; min-height:0; }
-        #player-shell.floating #video-preview { height:100%; width:100%; max-height:none; border-radius:0; }
         #zoom-canvas { position:absolute; inset:0; width:100%; height:100%; display:none; cursor:grab; touch-action:none; }
         #zoom-canvas.grabbing {cursor:grabbing}
         #video-viewport.zoomed #zoom-canvas {display:block}
@@ -43,22 +40,12 @@
         #zoom-volume {width:55px; accent-color:#818cf8}
         #zoom-level {min-width:40px;text-align:center;font-variant-numeric:tabular-nums}
         #zoom-speed {background:#1f2937;border-radius:4px;padding:3px}
-        #player-shell.minimized #video-viewport, #player-shell.minimized #zoom-toolbar, #player-shell.minimized #zoom-playback {display:none!important}
         #player-shell:fullscreen {display:flex;flex-direction:column;background:#111827;width:100%;height:100%}
         #player-shell:fullscreen #video-viewport {flex:1;min-height:0}
         #player-shell:fullscreen #video-preview {height:100%;max-height:none}
         
-        #float-bar { display:none; }
-        .floating #float-bar { display:flex; align-items:center; justify-content:space-between; padding:8px; cursor:move; touch-action:none; background:#374151; }
-        #float-grip { display:none; }
-        .floating #float-grip { display:block; height:20px; flex-shrink:0; text-align:right; padding-right:5px; cursor:nwse-resize; touch-action:none; color:#cbd5e1; }
-        #float-close { cursor:pointer; padding:0 8px; }
     
-#player-shell.minimized #video-preview,#player-shell.minimized #float-grip {display:none!important}
-#player-shell.minimized {height:auto!important;min-height:42px}
-#float-bar button {padding:4px 8px;border-radius:5px;background:#1f2937;cursor:pointer}
 #player-shell.hidden-player {display:none!important}
-#float-bar {gap:4px;flex-wrap:wrap}
 </style>
 </head>
 <body class="bg-gray-900 text-gray-100 min-h-screen font-sans" onload="videoTool.init()">
@@ -112,7 +99,6 @@
 </div><p id="playlist-status" class="text-sm text-gray-300">No videos added</p><div id="playlist" class="space-y-1 max-h-48 overflow-y-auto"></div></div>
 <div id="video-preview-area" class="space-y-4">
                         <div id="player-shell" class="relative rounded-lg overflow-hidden shadow-2xl">
-                            <div id="float-bar"><span>⠿ Drag video</span><div style="display:flex;gap:4px"><button id="float-copy" title="Copy current frame">Copy</button><button id="float-min" title="Minimize / expand">−</button><button id="float-close" title="Restore inline player">↗</button><button id="float-remove" title="Remove video">✕</button></div></div>
                             <div id="video-viewport">
                                 <video id="video-preview" controls playsinline preload="auto" class="w-full h-auto"></video>
                                 <canvas id="zoom-canvas" aria-label="Zoomed video. Drag to pan."></canvas>
@@ -133,10 +119,8 @@
                                 <button id="zoom-reset" type="button" disabled>Reset Zoom</button>
                                 <button id="zoom-copy" type="button" disabled title="Copy the visible crop at source resolution">Copy Zoomed Frame</button>
                             </div>
-                            <div id="float-grip" title="Drag to resize">◢</div>
                         </div>
                         <div class="flex flex-wrap gap-2 justify-center">
-                            <button id="float-toggle" type="button" disabled class="px-4 py-2 bg-indigo-600 rounded-lg disabled:opacity-50">Floating Player (This Tab)</button>
                             <button id="copy-current" type="button" disabled class="px-4 py-2 bg-green-700 rounded-lg disabled:opacity-50">Copy Frame</button><button id="hide-player" type="button" disabled class="px-4 py-2 bg-gray-600 rounded-lg disabled:opacity-50">Hide Video</button><button id="remove-video" type="button" disabled class="px-4 py-2 bg-red-800 rounded-lg disabled:opacity-50">Remove Video</button><button id="native-pip" type="button" disabled class="px-4 py-2 bg-gray-600 rounded-lg disabled:opacity-50">Picture-in-Picture (All Tabs)</button>
                         </div>
                         <div class="flex flex-wrap items-center justify-center gap-3 bg-gray-700 p-3 rounded-lg">
@@ -499,54 +483,22 @@
 
         (() => {
             const v = videoTool.video, shell = document.getElementById('player-shell');
-            const toggle = document.getElementById('float-toggle'), pip = document.getElementById('native-pip');
-            const bar = document.getElementById('float-bar'), grip = document.getElementById('float-grip');
-            const clamp = (n, lo, hi) => Math.max(lo, Math.min(n, Math.max(lo, hi)));
+            const pip = document.getElementById('native-pip');
             const nativeSupported = !!document.pictureInPictureEnabled && typeof v.requestPictureInPicture === 'function';
             function sync() {
                 const ready = v.readyState >= 2 && !v.error;
                 document.getElementById('copy-current').disabled = !ready;
-                document.getElementById('float-copy').disabled = !ready;
                 document.getElementById('hide-player').disabled = !ready;
                 document.getElementById('remove-video').disabled = !v.getAttribute('src');
-                toggle.disabled = !ready && !shell.classList.contains('floating');
                 pip.disabled = !ready || !nativeSupported;
-                pip.title = nativeSupported ? 'Keep video above other windows' : 'Native PiP unavailable in this browser';
+                pip.title = nativeSupported ? 'Keep video above other windows. Use the AutoHotkey script to hide or reveal the native PiP window.' : 'Native PiP unavailable in this browser';
             }
-            function restore() {
-                shell.classList.remove('floating','minimized','hidden-player');
-                document.getElementById('hide-player').textContent='Hide Video';
-                ['left','top','width','height'].forEach(k => shell.style[k] = '');
-                document.getElementById('float-min').textContent = '−';
-                toggle.textContent = 'Floating Player (This Tab)'; sync();
-            }
-            function fit() {
-                if (!shell.classList.contains('floating') || shell.classList.contains('minimized')) return;
-                const r = shell.getBoundingClientRect();
-                const w = Math.min(r.width, innerWidth), h = Math.min(r.height, innerHeight);
-                Object.assign(shell.style, {width:w+'px',height:h+'px',left:clamp(r.left,0,innerWidth-w)+'px',top:clamp(r.top,0,innerHeight-h)+'px'});
-            }
-            toggle.addEventListener('click', async () => {
-                if (shell.classList.contains('floating')) { restore(); return; }
-                try { if (document.pictureInPictureElement === v) await document.exitPictureInPicture(); } catch(e) { showMessage(e.message,true); return; }
-                shell.classList.remove('hidden-player','minimized');
-                document.getElementById('hide-player').textContent='Hide Video';
-                const ratio = v.videoWidth / v.videoHeight || 16/9;
-                const w = Math.min(480, innerWidth-16, Math.max(180, (innerHeight-160)*ratio));
-                const h = Math.min(innerHeight-16, w/ratio+130);
-                shell.classList.add('floating');
-                Object.assign(shell.style,{width:w+'px',height:h+'px',left:Math.max(0,innerWidth-w-20)+'px',top:Math.max(0,innerHeight-h-20)+'px'});
-                toggle.textContent = 'Restore Player';
-            });
-            const minimize = () => {
-                if (!shell.classList.contains('floating')) { toggle.click(); if (!shell.classList.contains('floating')) return; }
+            function restoreInline() {
                 shell.classList.remove('hidden-player');
                 document.getElementById('hide-player').textContent='Hide Video';
-                shell.classList.toggle('minimized');
-                document.getElementById('float-min').textContent = shell.classList.contains('minimized') ? '+' : '−';
-                if (!shell.classList.contains('minimized')) fit();
-            };
-            // Click the video picture to toggle playback; leave native controls alone.
+                sync();
+            }
+            // Clicking the picture toggles playback; leave browser controls alone.
             v.addEventListener('click', e => {
                 if (e.button !== 0 || v.readyState < 2 || v.error) return;
                 const rect = v.getBoundingClientRect();
@@ -555,63 +507,30 @@
                 if (v.paused || v.ended) v.play().catch(err => showMessage(err.message, true));
                 else v.pause();
             });
-            document.addEventListener('contextmenu', async e => {
-                if(v.readyState<2 || v.error) return;
-                e.preventDefault();
-                e.stopPropagation();
-                if(document.pictureInPictureElement===v) {
-                    try { await document.exitPictureInPicture(); v.pause(); } catch(err) { showMessage(err.message,true); }
-                    return;
-                }
-                minimize();
-            }, true);
-            document.getElementById('float-min').addEventListener('click',minimize);
             document.getElementById('copy-current').addEventListener('click',()=>videoTool.copyImage());
-            document.getElementById('float-copy').addEventListener('click',()=>videoTool.copyImage());
             document.getElementById('hide-player').addEventListener('click',()=>{
                 const hidden=shell.classList.toggle('hidden-player');
                 document.getElementById('hide-player').textContent=hidden?'Show Video':'Hide Video';
                 if(hidden && document.pictureInPictureElement!==v) v.pause();
             });
-            async function removeVideo(){
+            document.getElementById('remove-video').addEventListener('click', async ()=>{
                 videoTool.removeItem(videoTool.activeIndex);
-                if(!videoTool.playlist.length) {if(document.pictureInPictureElement===v) {try{await document.exitPictureInPicture();}catch(e){}} restore();}
+                if(!videoTool.playlist.length) {
+                    if(document.pictureInPictureElement===v) {
+                        try {await document.exitPictureInPicture();} catch(e) {}
+                    }
+                    restoreInline();
+                }
                 sync(); showMessage('Video removed. Captured frames retained.');
-            }
-            document.getElementById('remove-video').addEventListener('click',removeVideo);
-            document.getElementById('float-remove').addEventListener('click',removeVideo);
-
-            document.getElementById('float-close').addEventListener('click',restore);
+            });
             pip.addEventListener('click', async () => {
                 try {
                     if (document.pictureInPictureElement === v) await document.exitPictureInPicture();
-                    else { restore(); videoTool.resetZoom?.(); await v.requestPictureInPicture(); }
+                    else { restoreInline(); videoTool.resetZoom?.(); await v.requestPictureInPicture(); }
                 } catch(e) { showMessage('Picture-in-Picture: '+e.message,true); }
             });
             v.addEventListener('enterpictureinpicture',()=>{pip.textContent='Exit Picture-in-Picture';});
-            v.addEventListener('leavepictureinpicture',()=>{pip.textContent='Picture-in-Picture (All Tabs)'; restore();});
-            function gesture(handle, resize) {
-                handle.addEventListener('pointerdown', e => {
-                    if (e.target.closest('button') || e.button !== 0) return;
-                    e.preventDefault(); handle.setPointerCapture(e.pointerId);
-                    const r=shell.getBoundingClientRect(), x=e.clientX,y=e.clientY;
-                    const move = ev => {
-                        if(ev.pointerId!==e.pointerId)return;
-                        const dx=ev.clientX-x,dy=ev.clientY-y;
-                        if(resize) {
-                            shell.style.width=clamp(r.width+dx,Math.min(160,innerWidth-r.left),innerWidth-r.left)+'px';
-                            shell.style.height=clamp(r.height+dy,Math.min(120,innerHeight-r.top),innerHeight-r.top)+'px';
-                        } else {
-                            shell.style.left=clamp(r.left+dx,0,innerWidth-r.width)+'px';
-                            shell.style.top=clamp(r.top+dy,0,innerHeight-r.height)+'px';
-                        }
-                    };
-                    const end=()=>{handle.removeEventListener('pointermove',move);handle.removeEventListener('lostpointercapture',end);};
-                    handle.addEventListener('pointermove',move);handle.addEventListener('lostpointercapture',end);
-                });
-            }
-            gesture(bar,false); gesture(grip,true);
-            window.addEventListener('resize',fit);
+            v.addEventListener('leavepictureinpicture',()=>{pip.textContent='Picture-in-Picture (All Tabs)'; restoreInline();});
             ['loadeddata','emptied','error'].forEach(e=>v.addEventListener(e,sync));
             sync();
         })();
@@ -696,7 +615,7 @@
                 cx=anchorX-(u-.5)/next;
                 cy=anchorY-(t-.5)/next;
                 zoom=next; constrain(); sync();
-                // The floating viewport may resize when the zoom playback bar appears.
+                // Recheck the image bounds after the zoom playback bar appears.
                 if(pointer && zoom>1) {
                     const r=imageRect();
                     if(r.w>0 && r.h>0) {
