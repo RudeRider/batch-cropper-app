@@ -555,6 +555,31 @@
                     else { restoreInline(); videoTool.resetZoom?.(); await v.requestPictureInPicture(); }
                 } catch(e) { showMessage('Picture-in-Picture: '+e.message,true); }
             });
+            // Explicit native media controls for Picture-in-Picture.
+            if ('mediaSession' in navigator) {
+                const ms = navigator.mediaSession;
+                function position() {
+                    if (!Number.isFinite(v.duration) || v.duration <= 0) return;
+                    try { ms.setPositionState({duration:v.duration, playbackRate:v.playbackRate, position:Math.max(0,Math.min(v.duration,v.currentTime))}); } catch(e) {}
+                    ms.playbackState = v.paused ? 'paused' : 'playing';
+                }
+                function seekTo(t, fast=false) {
+                    if (!Number.isFinite(v.duration) || !Number.isFinite(t)) return;
+                    t=Math.max(0,Math.min(v.duration,t));
+                    if (fast && typeof v.fastSeek==='function') v.fastSeek(t); else v.currentTime=t;
+                }
+                const handlers = {
+                    play:()=>v.play().catch(()=>{}), pause:()=>v.pause(),
+                    seekbackward:d=>seekTo(v.currentTime-(d.seekOffset ?? 10)),
+                    seekforward:d=>seekTo(v.currentTime+(d.seekOffset ?? 10)),
+                    seekto:d=>seekTo(d.seekTime,d.fastSeek)
+                };
+                for (const [action,handler] of Object.entries(handlers)) {
+                    try {ms.setActionHandler(action,handler);} catch(e) {}
+                }
+                for (const event of ['loadedmetadata','durationchange','timeupdate','seeked','play','pause','ratechange','enterpictureinpicture']) v.addEventListener(event,position);
+                v.addEventListener('emptied',()=>{try {ms.setPositionState();} catch(e) {} ms.playbackState='none';});
+            }
             v.addEventListener('enterpictureinpicture',()=>{pip.textContent='Exit Picture-in-Picture';});
             v.addEventListener('leavepictureinpicture',()=>{pip.textContent='Picture-in-Picture (All Tabs)'; restoreInline();});
             ['loadeddata','emptied','error'].forEach(e=>v.addEventListener(e,sync));
